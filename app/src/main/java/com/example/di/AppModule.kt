@@ -93,9 +93,17 @@ class AppModule(private val context: Context) {
                 if (granted == null || ExtensionPermission.BACKGROUND !in granted) {
                     com.example.ui.screens.extensions.ExtensionMedia.stopFor(context, id)
                 }
+                if (granted == null || ExtensionPermission.BLUETOOTH !in granted) {
+                    extensionBluetoothInbox.clearExtension(id)
+                }
             },
             onExtensionsChanged = { list ->
                 bankSmsInbox.setConsumers(list.filter { it.has(ExtensionPermission.SMS) }.map { it.id })
+                val btConsumers = list.filter { it.has(ExtensionPermission.BLUETOOTH) }
+                extensionBluetoothInbox.setConsumers(
+                    bluetoothIds = btConsumers.map { it.id },
+                    locationAndBluetoothIds = btConsumers.filter { it.has(ExtensionPermission.LOCATION) }.map { it.id }
+                )
             },
             handlers = ExtensionHandlerRegistry(
                 listOf(
@@ -120,6 +128,16 @@ class AppModule(private val context: Context) {
     /** Bank movements from SMS for extensions holding the `sms` permission. */
     val bankSmsInbox: com.example.data.sms.BankSmsInbox by lazy {
         com.example.data.sms.BankSmsInbox(context)
+    }
+
+    /** Paired Bluetooth devices and connect/disconnect events for extensions holding `bluetooth`. */
+    val extensionBluetoothInbox: com.example.data.bluetooth.ExtensionBluetoothInbox by lazy {
+        com.example.data.bluetooth.ExtensionBluetoothInbox(context)
+    }
+
+    /** Foreground location access and native map directions for extensions holding `location`. */
+    val extensionLocationService: com.example.data.location.ExtensionLocationService by lazy {
+        com.example.data.location.ExtensionLocationService(context)
     }
 
     /** Reminders scheduled by extensions (`notifications` permission), shown as Android notifications. */

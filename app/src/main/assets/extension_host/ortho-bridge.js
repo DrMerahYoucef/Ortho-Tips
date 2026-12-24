@@ -1,5 +1,10 @@
 /*
- * Ortho Tips — extension host bridge (API version 6).
+ * Ortho Tips — extension host bridge (API version 7).
+ *
+ * Version 7 adds `OrthoTips.location` (permission `location`: foreground GPS
+ * position and native map directions launcher) and `OrthoTips.bluetooth`
+ * (permission `bluetooth`: paired devices, tracked device filters, and ACL
+ * connect/disconnect events with optional disconnect location capture).
  *
  * Version 6 adds `OrthoTips.gemini` (permission `gemini`): Gemini through the
  * app's own key (Réglages → Gemini). The key never reaches the page.
@@ -284,7 +289,7 @@
   }
 
   var api = {
-    bridgeVersion: 6,
+    bridgeVersion: 7,
     extensionId: String(info.extensionId || ''),
     extensionVersion: String(info.extensionVersion || ''),
     appVersion: String(info.appVersion || ''),
@@ -334,6 +339,50 @@
       onMessage: function (cb) {
         if (typeof cb !== 'function' || !has('sms')) return;
         window.addEventListener('orthotips:sms', function () {
+          try { cb(); } catch (e) { try { console.error(e); } catch (x) {} }
+        });
+      }
+    },
+    // Requires `location`: foreground GPS position and native map directions.
+    location: {
+      status: function () { return gated('location', 'location.status', {}); },
+      requestAccess: function () { return gated('location', 'location.requestAccess', {}); },
+      getCurrent: function (options) {
+        options = options || {};
+        return gated('location', 'location.getCurrent', {
+          highAccuracy: options.highAccuracy !== false,
+          timeoutMs: options.timeoutMs == null ? 10000 : Number(options.timeoutMs)
+        });
+      },
+      getLastKnown: function () { return gated('location', 'location.getLastKnown', {}); },
+      openDirections: function (target) {
+        target = target || {};
+        return gated('location', 'location.openDirections', {
+          latitude: Number(target.latitude),
+          longitude: Number(target.longitude),
+          label: target.label == null ? '' : String(target.label),
+          mode: target.mode == null ? 'w' : String(target.mode)
+        });
+      }
+    },
+    // Requires `bluetooth`: paired devices and ACL connect/disconnect events.
+    bluetooth: {
+      status: function () { return gated('bluetooth', 'bluetooth.status', {}); },
+      requestAccess: function () { return gated('bluetooth', 'bluetooth.requestAccess', {}); },
+      pairedDevices: function () { return gated('bluetooth', 'bluetooth.pairedDevices', {}); },
+      pending: function () { return gated('bluetooth', 'bluetooth.pending', {}); },
+      ack: function (upTo) { return gated('bluetooth', 'bluetooth.ack', { upTo: Number(upTo) || 0 }); },
+      history: function (limit) {
+        return gated('bluetooth', 'bluetooth.history', { limit: limit == null ? 50 : Number(limit) });
+      },
+      setTrackedDevices: function (addresses) {
+        var list = Array.isArray(addresses) ? addresses.map(String) : [];
+        return gated('bluetooth', 'bluetooth.setTrackedDevices', { addresses: list });
+      },
+      getTrackedDevices: function () { return gated('bluetooth', 'bluetooth.getTrackedDevices', {}); },
+      onEvent: function (cb) {
+        if (typeof cb !== 'function' || !has('bluetooth')) return;
+        window.addEventListener('orthotips:bluetooth', function () {
           try { cb(); } catch (e) { try { console.error(e); } catch (x) {} }
         });
       }

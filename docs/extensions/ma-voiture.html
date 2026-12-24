@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="ortho-ext-id" content="ma-voiture">
+<meta name="ortho-ext-name" content="Ma Voiture">
+<meta name="ortho-ext-name.en" content="My Car">
+<meta name="ortho-ext-version" content="1.0">
+<meta name="ortho-ext-icon" content="🚗">
+<meta name="ortho-ext-description" content="Enregistre automatiquement la position de la voiture à la déconnexion Bluetooth et trace la route sur la carte.">
+<meta name="ortho-ext-description.en" content="Automatically saves your car location on Bluetooth disconnect and shows the road route with directions.">
+<meta name="ortho-ext-permissions" content="location, bluetooth, internet, import_export">
+<title>Ma Voiture</title>
+<style>
+  :root{
+    --bg:#f4f6fa; --surface:#ffffff; --surface-2:#eef2f7; --text:#181b22; --muted:#5c6675;
+    --border:#dfe5ee; --accent:#2563eb; --accent-soft:#dbeafe; --accent-text:#ffffff;
+    --ok:#16a34a; --ok-soft:#dcfce7; --warn:#d97706; --warn-soft:#fef3c7; --err:#dc2626; --err-soft:#fee2e2;
+    --car:#dc2626; --user:#2563eb; --route:#1d4ed8;
+    --shadow:0 1px 3px rgba(15,23,42,.08),0 6px 18px rgba(15,23,42,.05);
+    --vh:100dvh; --kb:0px;
+  }
+  [data-ortho-theme="dark"]{
+    --bg:#0f1217; --surface:#181d25; --surface-2:#202733; --text:#e8edf5; --muted:#9aa6b7;
+    --border:#2a3240; --accent:#60a5fa; --accent-soft:#1e3a5f; --accent-text:#0b1220;
+    --ok:#4ade80; --ok-soft:#143524; --warn:#fbbf24; --warn-soft:#3f2d0f; --err:#f87171; --err-soft:#3f1818;
+    --car:#f87171; --user:#60a5fa; --route:#38bdf8;
+    --shadow:0 1px 2px rgba(0,0,0,.45),0 8px 20px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:system-ui,Roboto,-apple-system,sans-serif;font-size:15px;line-height:1.45;overscroll-behavior:none}
+  button,input,textarea,select{font:inherit;color:inherit}
+  .app{min-height:var(--vh);padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  /* Leave top-left 56x56 clear for Ortho Tips floating back button */
+  .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px;min-height:56px;padding:8px 12px 8px 58px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+  .topbar h1{margin:0;font-size:18px;font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .icon-btn{min-width:44px;min-height:44px;border:1px solid var(--border);background:var(--surface);border-radius:12px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:18px}
+  .icon-btn:active{transform:scale(.96)}
+
+  .wrap{padding:12px 14px;display:flex;flex-direction:column;gap:12px;max-width:720px;margin:0 auto}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+  .card-pad{padding:14px}
+  .row{display:flex;align-items:center;gap:10px}
+  .row-wrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .spacer{flex:1}
+  .muted{color:var(--muted);font-size:13px}
+  .mono{font-family:ui-monospace,"Roboto Mono",monospace;font-size:12px}
+
+  /* Map */
+  .map-box{position:relative;height:310px;background:var(--surface-2);overflow:hidden;touch-action:none;user-select:none}
+  .map-box canvas{display:block;width:100%;height:100%}
+  .map-controls{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px;z-index:4}
+  .map-btn{width:40px;height:40px;border-radius:12px;border:1px solid var(--border);background:color-mix(in srgb,var(--surface) 92%,transparent);box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:700;cursor:pointer}
+  .map-btn:active{transform:scale(.95)}
+  .map-badge{position:absolute;left:10px;bottom:10px;right:10px;display:flex;align-items:center;gap:8px;pointer-events:none;z-index:4}
+  .pill{pointer-events:auto;display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:999px;font-size:12px;font-weight:600;background:color-mix(in srgb,var(--surface) 92%,transparent);border:1px solid var(--border);box-shadow:var(--shadow)}
+  .pill.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+  .pill.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+  .pill.err{background:var(--err-soft);color:var(--err);border-color:transparent}
+  .map-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:8px;color:var(--muted)}
+  .map-empty .big{font-size:38px}
+  .attribution{font-size:10px;color:var(--muted);padding:4px 10px;text-align:right;background:var(--surface)}
+
+  /* Stats & buttons */
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .stat{background:var(--surface-2);border-radius:12px;padding:10px;text-align:center}
+  .stat-val{font-size:16px;font-weight:700}
+  .stat-lbl{font-size:11px;color:var(--muted);margin-top:2px}
+  .btn{min-height:46px;border-radius:13px;border:1px solid var(--border);background:var(--surface);padding:10px 14px;font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+  .btn:active{transform:scale(.98)}
+  .btn.primary{background:var(--accent);color:var(--accent-text);border-color:transparent}
+  .btn.danger{color:var(--err);border-color:color-mix(in srgb,var(--err) 35%,var(--border))}
+  .btn.small{min-height:38px;padding:6px 10px;font-size:13px;border-radius:10px}
+  .btn.full{width:100%}
+  .btn-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+  .seg{display:inline-flex;background:var(--surface-2);padding:3px;border-radius:11px;border:1px solid var(--border)}
+  .seg button{border:0;background:transparent;padding:6px 12px;border-radius:8px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;min-height:34px}
+  .seg button.active{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+
+  /* Status banner */
+  .banner{display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:14px;font-size:13px;border:1px solid var(--border);background:var(--warn-soft);color:var(--text)}
+  .banner.info{background:var(--accent-soft)}
+  .banner .title{font-weight:700;margin-bottom:2px}
+
+  /* Lists */
+  .list{display:flex;flex-direction:column}
+  .item{display:flex;align-items:center;gap:10px;padding:12px 14px;border-top:1px solid var(--border);cursor:pointer}
+  .item:first-child{border-top:0}
+  .item:active{background:var(--surface-2)}
+  .item-icon{width:38px;height:38px;border-radius:11px;background:var(--surface-2);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
+  .item-main{flex:1;min-width:0}
+  .item-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* Turn steps */
+  .step{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid var(--border);font-size:13px}
+  .step:first-child{border-top:0}
+  .step-num{min-width:24px;height:24px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+
+  .photo-preview{width:100%;max-height:190px;object-fit:cover;border-radius:12px;border:1px solid var(--border);margin-top:8px}
+
+  /* Bottom sheet (keyboard safe per guide.md) */
+  .backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:flex-end;justify-content:center;padding-bottom:var(--kb)}
+  .sheet{background:var(--surface);width:100%;max-width:640px;max-height:calc(var(--vh) - 24px);overflow-y:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));animation:slideUp .18s ease-out}
+  @keyframes slideUp{from{transform:translateY(28px);opacity:.7}to{transform:translateY(0);opacity:1}}
+  @media (prefers-reduced-motion:reduce){.sheet{animation:none}}
+  .sheet h2{margin:0 0 12px;font-size:18px}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:5px}
+  .field input,.field textarea{width:100%;padding:11px 12px;border-radius:12px;border:1px solid var(--border);background:var(--bg);font-size:15px}
+  .field textarea{min-height:76px;resize:vertical}
+  .check{width:22px;height:22px;accent-color:var(--accent);flex-shrink:0}
+  .section-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 4px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <h1 id="appTitle">Ma Voiture</h1>
+    <button class="icon-btn" id="btnBtSettings" aria-label="Bluetooth">📶</button>
+    <button class="icon-btn" id="btnBackup" aria-label="Backup">💾</button>
+  </header>
+
+  <main class="wrap">
+    <div id="permBanner"></div>
+
+    <!-- Map Card -->
+    <section class="card">
+      <div class="map-box" id="mapBox">
+        <canvas id="mapCanvas"></canvas>
+        <div class="map-empty" id="mapEmpty" hidden>
+          <div class="big">🚗</div>
+          <div id="mapEmptyTitle" style="font-weight:700;color:var(--text)"></div>
+          <div id="mapEmptySub" class="muted"></div>
+        </div>
+        <div class="map-controls" id="mapControls">
+          <button class="map-btn" id="btnZoomIn" title="Zoom +">+</button>
+          <button class="map-btn" id="btnZoomOut" title="Zoom -">−</button>
+          <button class="map-btn" id="btnFit" title="Fit">⤢</button>
+          <button class="map-btn" id="btnCenterCar" title="Car">🚗</button>
+          <button class="map-btn" id="btnCenterMe" title="Me">📍</button>
+        </div>
+        <div class="map-badge">
+          <span class="pill" id="routeBadge"></span>
+          <span class="spacer"></span>
+          <span class="pill" id="sourceBadge" hidden></span>
+        </div>
+      </div>
+      <div class="attribution" id="mapAttribution">© OpenStreetMap · OSRM</div>
+    </section>
+
+    <!-- Current Car Spot -->
+    <section class="card card-pad" id="spotCard"></section>
+
+    <!-- Route & Turn-by-turn steps -->
+    <section class="card card-pad" id="routeCard" hidden></section>
+
+    <!-- Parking History -->
+    <section class="card" id="historyCard" hidden>
+      <div class="section-head">
+        <span id="historyTitle"></span>
+        <button class="btn small danger" id="btnClearHistory"></button>
+      </div>
+      <div class="list" id="historyList"></div>
+    </section>
+  </main>
+</div>
+
+<!-- Sheet container -->
+<div id="sheetRoot"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  const HOST = window.OrthoTips || null;
+  const LANG = ((HOST && HOST.language) || navigator.language || 'fr').toLowerCase().startsWith('en') ? 'en' : 'fr';
+  const STORAGE_KEY = 'ma_voiture_state';
+  const SCHEMA = 1;
+  const MAX_HISTORY = 30;
+  const TILE_SIZE = 256;
+
+  const I18N = {
+    fr: {
+      title: 'Ma Voiture',
+      emptyTitle: 'Aucune position enregistrée',
+      emptySub: 'Sélectionnez le Bluetooth de votre voiture ou enregistrez votre place manuellement.',
+      saveNow: 'Enregistrer ma place',
+      saving: 'Localisation…',
+      directions: 'Itinéraire',
+      refreshRoute: 'Tracer la route',
+      editNote: 'Note / photo',
+      walk: 'À pied',
+      drive: 'Voiture',
+      distance: 'Distance',
+      eta: 'Temps',
+      accuracy: 'Précision',
+      sourceBt: 'Auto · Bluetooth',
+      sourceManual: 'Manuel',
+      noCarSelected: 'Aucun appareil Bluetooth voiture sélectionné.',
+      chooseBt: 'Configurer le Bluetooth',
+      grantLocation: 'Autoriser la localisation',
+      grantBt: 'Autoriser le Bluetooth',
+      permTitle: 'Autorisations requises',
+      permBodyLoc: 'Activez la localisation pour mémoriser la place de votre voiture et tracer la route.',
+      permBodyBt: 'Activez Bluetooth pour détecter automatiquement la déconnexion de votre voiture.',
+      routeOffline: 'Mode hors-ligne (ligne droite)',
+      routeReady: 'Route calculée',
+      routeLoading: 'Calcul de la route…',
+      stepsTitle: 'Étapes de l’itinéraire',
+      showSteps: 'Afficher les étapes',
+      hideSteps: 'Masquer les étapes',
+      historyTitle: 'Historique',
+      clearHistory: 'Effacer',
+      confirmClear: 'Supprimer tout l’historique des stationnements ?',
+      deleteSpot: 'Supprimer',
+      btSheetTitle: 'Bluetooth voiture',
+      btSheetSub: 'Cochez les appareils Bluetooth de votre voiture. À chaque déconnexion, la position est sauvegardée.',
+      btNonePaired: 'Aucun appareil appairé trouvé. Appairez d’abord la voiture dans les réglages Android.',
+      btAllDevices: 'Aucun filtre actif : tous les appareils Bluetooth déclenchent l’enregistrement.',
+      btSave: 'Enregistrer la sélection',
+      btDisabled: 'Bluetooth désactivé sur le téléphone.',
+      noteSheetTitle: 'Détails du stationnement',
+      labelPlaceholder: 'Ex : Parking hôpital, niveau -2',
+      labelField: 'Lieu / libellé',
+      noteField: 'Note (étage, numéro de place…)',
+      photoField: 'Photo du repère',
+      takePhoto: 'Prendre / choisir une photo',
+      removePhoto: 'Retirer la photo',
+      save: 'Enregistrer',
+      cancel: 'Annuler',
+      close: 'Fermer',
+      backupTitle: 'Sauvegarde',
+      exportJson: 'Exporter en JSON',
+      importJson: 'Importer une sauvegarde',
+      exported: 'Sauvegarde exportée',
+      imported: 'Sauvegarde importée',
+      importError: 'Fichier invalide',
+      noLocError: 'Impossible d’obtenir la position GPS. Vérifiez que le GPS est activé.',
+      savedToast: 'Position de la voiture enregistrée',
+      btSavedToast: 'Déconnexion Bluetooth : position enregistrée',
+      offlineMap: 'Carte hors-ligne (boussole)',
+      straightLine: 'Vol d’oiseau',
+      agoMin: n => n < 1 ? 'À l’instant' : `Il y a ${n} min`,
+      agoHr: n => `Il y a ${n} h`,
+      agoDay: n => `Il y a ${n} j`,
+      turnHead: 'Prendre',
+      turnStraight: 'Continuer tout droit',
+      turnLeft: 'Tourner à gauche',
+      turnRight: 'Tourner à droite',
+      turnSlightLeft: 'Légèrement à gauche',
+      turnSlightRight: 'Légèrement à droite',
+      turnSharpLeft: 'Serrer à gauche',
+      turnSharpRight: 'Serrer à droite',
+      turnUturn: 'Faire demi-tour',
+      turnArrive: 'Vous êtes arrivé à votre voiture'
+    },
+    en: {
+      title: 'My Car',
+      emptyTitle: 'No parked location saved yet',
+      emptySub: 'Pick your car Bluetooth device or save your spot manually.',
+      saveNow: 'Save my spot',
+      saving: 'Locating…',
+      directions: 'Directions',
+      refreshRoute: 'Refresh route',
+      editNote: 'Note / photo',
+      walk: 'Walk',
+      drive: 'Drive',
+      distance: 'Distance',
+      eta: 'ETA',
+      accuracy: 'Accuracy',
+      sourceBt: 'Auto · Bluetooth',
+      sourceManual: 'Manual',
+      noCarSelected: 'No car Bluetooth device selected yet.',
+      chooseBt: 'Configure Bluetooth',
+      grantLocation: 'Allow location',
+      grantBt: 'Allow Bluetooth',
+      permTitle: 'Permissions needed',
+      permBodyLoc: 'Allow location to save your parked car and draw the road route.',
+      permBodyBt: 'Allow Bluetooth to detect when your phone disconnects from your car.',
+      routeOffline: 'Offline fallback (straight line)',
+      routeReady: 'Road route ready',
+      routeLoading: 'Calculating road route…',
+      stepsTitle: 'Turn-by-turn steps',
+      showSteps: 'Show steps',
+      hideSteps: 'Hide steps',
+      historyTitle: 'History',
+      clearHistory: 'Clear',
+      confirmClear: 'Clear all saved parking history?',
+      deleteSpot: 'Delete',
+      btSheetTitle: 'Car Bluetooth',
+      btSheetSub: 'Select your car Bluetooth devices. Whenever one disconnects, the location is saved.',
+      btNonePaired: 'No paired devices found. Pair your car in Android Bluetooth settings first.',
+      btAllDevices: 'No filter selected: any Bluetooth disconnect will save your spot.',
+      btSave: 'Save selection',
+      btDisabled: 'Bluetooth is turned off on this phone.',
+      noteSheetTitle: 'Parking details',
+      labelPlaceholder: 'e.g., Hospital lot, level B2',
+      labelField: 'Label / place',
+      noteField: 'Note (floor, pillar number…)',
+      photoField: 'Landmark photo',
+      takePhoto: 'Take / choose photo',
+      removePhoto: 'Remove photo',
+      save: 'Save',
+      cancel: 'Cancel',
+      close: 'Close',
+      backupTitle: 'Backup',
+      exportJson: 'Export JSON',
+      importJson: 'Import backup',
+      exported: 'Backup exported',
+      imported: 'Backup imported',
+      importError: 'Invalid backup file',
+      noLocError: 'Could not get GPS position. Check that location is turned on.',
+      savedToast: 'Car location saved',
+      btSavedToast: 'Bluetooth disconnected: car spot saved',
+      offlineMap: 'Offline compass view',
+      straightLine: 'Direct line',
+      agoMin: n => n < 1 ? 'Just now' : `${n} min ago`,
+      agoHr: n => `${n} h ago`,
+      agoDay: n => `${n} d ago`,
+      turnHead: 'Head',
+      turnStraight: 'Continue straight',
+      turnLeft: 'Turn left',
+      turnRight: 'Turn right',
+      turnSlightLeft: 'Bear left',
+      turnSlightRight: 'Bear right',
+      turnSharpLeft: 'Sharp left',
+      turnSharpRight: 'Sharp right',
+      turnUturn: 'Make a U-turn',
+      turnArrive: 'Arrive at your car'
+    }
+  };
+  const T = I18N[LANG];
+
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+
+  function toast(msg) {
+    if (HOST && HOST.toast) HOST.toast(msg);
+    else console.log('[MaVoiture]', msg);
+  }
+
+  function defaultState() {
+    return {
+      schema: SCHEMA,
+      currentSpot: null,
+      history: [],
+      trackedDevices: [],
+      travelMode: 'w',
+      lastRoute: null,
+      stepsOpen: false
+    };
+  }
+
+  function migrate(raw) {
+    const s = Object.assign(defaultState(), raw && typeof raw === 'object' ? raw : {});
+    if (!Array.isArray(s.history)) s.history = [];
+    if (!Array.isArray(s.trackedDevices)) s.trackedDevices = [];
+    if (s.travelMode !== 'd') s.travelMode = 'w';
+    s.schema = SCHEMA;
+    return s;
+  }
+
+  let state = defaultState();
+  let saveTimer = null;
+  function loadState() {
+    try {
+      const raw = HOST && HOST.storage ? HOST.storage.get(STORAGE_KEY) : localStorage.getItem(STORAGE_KEY);
+      if (raw) state = migrate(JSON.parse(raw));
+    } catch (e) { state = defaultState(); }
+  }
+  function saveState() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        const text = JSON.stringify(state);
+        if (HOST && HOST.storage) HOST.storage.set(STORAGE_KEY, text);
+        else localStorage.setItem(STORAGE_KEY, text);
+      } catch (e) { console.warn('Save failed', e); }
+    }, 180);
+  }
+
+  let locStatus = { available: false, granted: false, providerEnabled: false };
+  let btStatus = { available: false, enabled: false, granted: false, notifications: false };
+  let userPos = null;
+  let routeState = 'idle'; // idle | loading | ready | offline
+  let activeSheet = null;
+  let tileCache = new Map();
+  let tileFailures = 0;
+
+  // Map camera state
+  const cam = {
+    lat: 36.7538,
+    lon: 3.0588,
+    zoom: 16,
+    initialized: false
+  };
+
+  function hasPerm(name) {
+    return !!(HOST && HOST.permissions && HOST.permissions.has(name));
+  }
+
+  // ---- Geometry & formatting ----
+  function haversineMeters(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function bearingDeg(lat1, lon1, lat2, lon2) {
+    const y = Math.sin((lon2 - lon1) * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180);
+    const x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180) -
+      Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos((lon2 - lon1) * Math.PI / 180);
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  }
+
+  function fmtDist(m) {
+    if (!Number.isFinite(m)) return '—';
+    return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`;
+  }
+
+  function fmtDur(sec) {
+    if (!Number.isFinite(sec)) return '—';
+    const min = Math.max(1, Math.round(sec / 60));
+    if (min < 60) return `${min} min`;
+    const h = Math.floor(min / 60);
+    const rem = min % 60;
+    return rem ? `${h}h ${rem}m` : `${h}h`;
+  }
+
+  function fmtAgo(ts) {
+    const min = Math.floor((Date.now() - ts) / 60000);
+    if (min < 60) return T.agoMin(Math.max(0, min));
+    const hr = Math.floor(min / 60);
+    if (hr < 48) return T.agoHr(hr);
+    return T.agoDay(Math.floor(hr / 24));
+  }
+
+  function fmtDate(ts) {
+    try {
+      return new Date(ts).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-GB', {
+        day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+      });
+    } catch (e) { return ''; }
+  }
+
+  function fmtCoords(lat, lon) {
+    return `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`;
+  }
+
+  // ---- Web Mercator projection ----
+  function latLonToWorld(lat, lon, zoom) {
+    const scale = TILE_SIZE * Math.pow(2, zoom);
+    const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
+    const x = (lon + 180) / 360 * scale;
+    const rad = clampedLat * Math.PI / 180;
+    const y = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * scale;
+    return { x, y };
+  }
+
+  function worldToLatLon(x, y, zoom) {
+    const scale = TILE_SIZE * Math.pow(2, zoom);
+    const lon = x / scale * 360 - 180;
+    const n = Math.PI - 2 * Math.PI * y / scale;
+    const lat = 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return { lat, lon };
+  }
+
+  function getTile(z, x, y) {
+    const max = Math.pow(2, z);
+    if (y < 0 || y >= max) return null;
+    const wx = ((x % max) + max) % max;
+    const key = `${z}/${wx}/${y}`;
+    if (tileCache.has(key)) return tileCache.get(key);
+    if (!hasPerm('internet') && HOST) return null;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const entry = { img, loaded: false, failed: false };
+    img.onload = () => { entry.loaded = true; drawMap(); };
+    img.onerror = () => { entry.failed = true; tileFailures++; drawMap(); };
+    img.src = `https://tile.openstreetmap.org/${z}/${wx}/${y}.png`;
+    tileCache.set(key, entry);
+    if (tileCache.size > 160) {
+      const firstKey = tileCache.keys().next().value;
+      tileCache.delete(firstKey);
+    }
+    return entry;
+  }
+
+  function fitCamera() {
+    const box = document.getElementById('mapBox');
+    const w = box.clientWidth || 340;
+    const h = box.clientHeight || 300;
+    const pts = [];
+    if (state.currentSpot) pts.push(state.currentSpot);
+    if (userPos) pts.push(userPos);
+    if (state.lastRoute && Array.isArray(state.lastRoute.coords) && state.lastRoute.coords.length > 1) {
+      const step = Math.max(1, Math.floor(state.lastRoute.coords.length / 25));
+      for (let i = 0; i < state.lastRoute.coords.length; i += step) {
+        pts.push({ latitude: state.lastRoute.coords[i][1], longitude: state.lastRoute.coords[i][0] });
+      }
+    }
+    if (!pts.length) return;
+    if (pts.length === 1) {
+      cam.lat = pts[0].latitude;
+      cam.lon = pts[0].longitude;
+      cam.zoom = 17;
+      cam.initialized = true;
+      drawMap();
+      return;
+    }
+    let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+    pts.forEach(p => {
+      minLat = Math.min(minLat, p.latitude);
+      maxLat = Math.max(maxLat, p.latitude);
+      minLon = Math.min(minLon, p.longitude);
+      maxLon = Math.max(maxLon, p.longitude);
+    });
+    cam.lat = (minLat + maxLat) / 2;
+    cam.lon = (minLon + maxLon) / 2;
+    let chosen = 17;
+    for (let z = 18; z >= 10; z--) {
+      const a = latLonToWorld(maxLat, minLon, z);
+      const b = latLonToWorld(minLat, maxLon, z);
+      if (Math.abs(b.x - a.x) < w * 0.72 && Math.abs(b.y - a.y) < h * 0.68) {
+        chosen = z;
+        break;
+      }
+    }
+    cam.zoom = chosen;
+    cam.initialized = true;
+    drawMap();
+  }
+
+  function drawMap() {
+    const box = document.getElementById('mapBox');
+    const canvas = document.getElementById('mapCanvas');
+    const empty = document.getElementById('mapEmpty');
+    const controls = document.getElementById('mapControls');
+    const hasPoint = !!(state.currentSpot || userPos);
+    empty.hidden = hasPoint;
+    controls.style.display = hasPoint ? 'flex' : 'none';
+    if (!hasPoint) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = box.clientWidth || 340;
+    const h = box.clientHeight || 300;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const dark = document.documentElement.getAttribute('data-ortho-theme') === 'dark';
+    ctx.fillStyle = dark ? '#1a2230' : '#e8eef5';
+    ctx.fillRect(0, 0, w, h);
+
+    const center = latLonToWorld(cam.lat, cam.lon, cam.zoom);
+    const topLeftX = center.x - w / 2;
+    const topLeftY = center.y - h / 2;
+
+    // Draw OSM tiles
+    let drewAnyTile = false;
+    const startX = Math.floor(topLeftX / TILE_SIZE);
+    const endX = Math.floor((topLeftX + w) / TILE_SIZE);
+    const startY = Math.floor(topLeftY / TILE_SIZE);
+    const endY = Math.floor((topLeftY + h) / TILE_SIZE);
+
+    if (dark) ctx.filter = 'brightness(0.76) contrast(1.06) hue-rotate(180deg) invert(0.92)';
+    for (let tx = startX; tx <= endX; tx++) {
+      for (let ty = startY; ty <= endY; ty++) {
+        const t = getTile(cam.zoom, tx, ty);
+        if (t && t.loaded) {
+          drewAnyTile = true;
+          ctx.drawImage(t.img, tx * TILE_SIZE - topLeftX, ty * TILE_SIZE - topLeftY, TILE_SIZE, TILE_SIZE);
+        }
+      }
+    }
+    ctx.filter = 'none';
+
+    // Offline subtle grid if tiles aren't loaded
+    if (!drewAnyTile) {
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,.07)' : 'rgba(15,23,42,.08)';
+      ctx.lineWidth = 1;
+      for (let gx = (-(topLeftX % 40) + 40) % 40; gx < w; gx += 40) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+      }
+      for (let gy = (-(topLeftY % 40) + 40) % 40; gy < h; gy += 40) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+      }
+      document.getElementById('mapAttribution').textContent = T.offlineMap;
+    } else {
+      document.getElementById('mapAttribution').textContent = '© OpenStreetMap · OSRM';
+    }
+
+    const toScreen = (lat, lon) => {
+      const p = latLonToWorld(lat, lon, cam.zoom);
+      return { x: p.x - topLeftX, y: p.y - topLeftY };
+    };
+
+    // Route polyline or straight fallback
+    const routeCoords = state.lastRoute && Array.isArray(state.lastRoute.coords) ? state.lastRoute.coords : null;
+    if (routeCoords && routeCoords.length > 1) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      routeCoords.forEach((c, i) => {
+        const pt = toScreen(c[1], c[0]);
+        if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.strokeStyle = dark ? 'rgba(15,23,42,.75)' : 'rgba(255,255,255,.9)';
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.strokeStyle = dark ? '#38bdf8' : '#1d4ed8';
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+      ctx.restore();
+    } else if (userPos && state.currentSpot) {
+      const a = toScreen(userPos.latitude, userPos.longitude);
+      const b = toScreen(state.currentSpot.latitude, state.currentSpot.longitude);
+      ctx.save();
+      ctx.setLineDash([7, 7]);
+      ctx.strokeStyle = dark ? '#60a5fa' : '#2563eb';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.restore();
+    }
+
+    // Accuracy halo for user position
+    if (userPos) {
+      const pt = toScreen(userPos.latitude, userPos.longitude);
+      const metersPerPx = 156543.03392 * Math.cos(userPos.latitude * Math.PI / 180) / Math.pow(2, cam.zoom);
+      if (Number.isFinite(userPos.accuracy) && userPos.accuracy > 5) {
+        const r = Math.min(80, Math.max(12, userPos.accuracy / metersPerPx));
+        ctx.fillStyle = dark ? 'rgba(96,165,250,.18)' : 'rgba(37,99,235,.15)';
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = dark ? '#60a5fa' : '#2563eb';
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 6, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Car marker pin
+    if (state.currentSpot) {
+      const pt = toScreen(state.currentSpot.latitude, state.currentSpot.longitude);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,.35)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y - 16, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(pt.x - 9, pt.y - 8);
+      ctx.lineTo(pt.x + 9, pt.y - 8);
+      ctx.lineTo(pt.x, pt.y + 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      ctx.font = '15px system-ui';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🚗', pt.x, pt.y - 16);
+    }
+  }
+
+  // Panning gestures
+  (function bindMapGestures() {
+    const box = document.getElementById('mapBox');
+    let dragging = false, lastX = 0, lastY = 0;
+    box.addEventListener('pointerdown', e => {
+      if (e.target.closest('.map-controls')) return;
+      dragging = true;
+      lastX = e.clientX; lastY = e.clientY;
+      box.setPointerCapture(e.pointerId);
+    });
+    box.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      const c = latLonToWorld(cam.lat, cam.lon, cam.zoom);
+      const next = worldToLatLon(c.x - dx, c.y - dy, cam.zoom);
+      cam.lat = next.lat;
+      cam.lon = next.lon;
+      drawMap();
+    });
+    const end = () => { dragging = false; };
+    box.addEventListener('pointerup', end);
+    box.addEventListener('pointercancel', end);
+  })();
+
+  // ---- Location & Bluetooth ----
+  async function refreshStatuses() {
+    if (HOST && hasPerm('location')) {
+      try { locStatus = await HOST.location.status(); } catch (e) {}
+    } else if (!HOST && navigator.geolocation) {
+      locStatus = { available: true, granted: true, providerEnabled: true };
+    }
+    if (HOST && hasPerm('bluetooth')) {
+      try { btStatus = await HOST.bluetooth.status(); } catch (e) {}
+    }
+    render();
+  }
+
+  async function fetchCurrentPosition(highAccuracy = true) {
+    if (HOST && hasPerm('location')) {
+      try {
+        if (!locStatus.granted) locStatus = await HOST.location.requestAccess();
+        if (!locStatus.granted) return null;
+        return await HOST.location.getCurrent({ highAccuracy, timeoutMs: 10000 });
+      } catch (e) {
+        try { return await HOST.location.getLastKnown(); } catch (x) { return null; }
+      }
+    }
+    if (!HOST && navigator.geolocation) {
+      return new Promise(resolve => {
+        navigator.geolocation.getCurrentPosition(
+          p => resolve({
+            latitude: p.coords.latitude,
+            longitude: p.coords.longitude,
+            accuracy: p.coords.accuracy,
+            timestamp: p.timestamp
+          }),
+          () => resolve(null),
+          { enableHighAccuracy: highAccuracy, timeout: 10000 }
+        );
+      });
+    }
+    return null;
+  }
+
+  function addSpot(spot, silentToast) {
+    if (state.currentSpot) {
+      const sameRecent = state.history.find(h => Math.abs(h.timestamp - state.currentSpot.timestamp) < 5000);
+      if (!sameRecent) state.history.unshift(Object.assign({}, state.currentSpot));
+      state.history = state.history.slice(0, MAX_HISTORY);
+    }
+    state.currentSpot = spot;
+    state.lastRoute = null;
+    saveState();
+    fitCamera();
+    render();
+    if (!silentToast) toast(spot.source === 'bluetooth' ? T.btSavedToast : T.savedToast);
+    if (userPos) fetchRoadRoute();
+  }
+
+  async function drainBluetoothEvents() {
+    if (!HOST || !hasPerm('bluetooth')) return;
+    try {
+      const pending = await HOST.bluetooth.pending();
+      if (!Array.isArray(pending) || !pending.length) return;
+      let maxSeq = 0;
+      let lastDisconnect = null;
+      pending.forEach(ev => {
+        maxSeq = Math.max(maxSeq, Number(ev.seq) || 0);
+        if (ev.event === 'disconnected') lastDisconnect = ev;
+      });
+      if (lastDisconnect) {
+        let loc = lastDisconnect.location;
+        if (!loc && hasPerm('location') && locStatus.granted) {
+          loc = await HOST.location.getLastKnown();
+          if (!loc) loc = await fetchCurrentPosition(true);
+        }
+        if (loc && Number.isFinite(loc.latitude) && Number.isFinite(loc.longitude)) {
+          addSpot({
+            id: lastDisconnect.id || ('bt_' + Date.now()),
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            accuracy: loc.accuracy,
+            timestamp: lastDisconnect.timestamp || Date.now(),
+            source: 'bluetooth',
+            deviceName: lastDisconnect.name || '',
+            deviceAddress: lastDisconnect.address || '',
+            label: lastDisconnect.name || '',
+            note: '',
+            photo: null
+          });
+        }
+      }
+      if (maxSeq > 0) await HOST.bluetooth.ack(maxSeq);
+    } catch (e) { console.warn('BT drain failed', e); }
+  }
+
+  async function saveManualSpot() {
+    const btn = document.getElementById('btnSaveNow');
+    if (btn) { btn.disabled = true; btn.textContent = T.saving; }
+    const loc = await fetchCurrentPosition(true);
+    await refreshStatuses();
+    if (!loc) {
+      toast(T.noLocError);
+      render();
+      return;
+    }
+    userPos = loc;
+    addSpot({
+      id: 'm_' + Date.now(),
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      accuracy: loc.accuracy,
+      timestamp: Date.now(),
+      source: 'manual',
+      deviceName: '',
+      deviceAddress: '',
+      label: '',
+      note: '',
+      photo: null
+    });
+  }
+
+  // ---- OSRM road route ----
+  function formatStep(step) {
+    const m = step.maneuver || {};
+    const type = m.type || '';
+    const mod = m.modifier || '';
+    const road = step.name ? ` · ${step.name}` : '';
+    if (type === 'arrive') return T.turnArrive;
+    const modMap = {
+      'straight': T.turnStraight,
+      'left': T.turnLeft,
+      'right': T.turnRight,
+      'slight left': T.turnSlightLeft,
+      'slight right': T.turnSlightRight,
+      'sharp left': T.turnSharpLeft,
+      'sharp right': T.turnSharpRight,
+      'uturn': T.turnUturn
+    };
+    const action = modMap[mod] || T.turnHead;
+    return `${action}${road} (${fmtDist(step.distance || 0)})`;
+  }
+
+  async function fetchRoadRoute() {
+    if (!state.currentSpot) return;
+    if (!userPos) {
+      userPos = await fetchCurrentPosition(true);
+    }
+    if (!userPos) {
+      routeState = 'offline';
+      render();
+      return;
+    }
+    routeState = 'loading';
+    render();
+    try {
+      if (HOST && !hasPerm('internet')) throw new Error('no internet perm');
+      const profile = state.travelMode === 'd' ? 'driving' : 'foot';
+      const url = `https://router.project-osrm.org/route/v1/${profile}/${userPos.longitude},${userPos.latitude};${state.currentSpot.longitude},${state.currentSpot.latitude}?overview=full&geometries=geojson&steps=true`;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const res = await fetch(url, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const r = data && data.routes && data.routes[0];
+      if (!r || !r.geometry || !Array.isArray(r.geometry.coordinates)) throw new Error('No route');
+      const steps = [];
+      (r.legs || []).forEach(leg => (leg.steps || []).forEach(st => steps.push(formatStep(st))));
+      state.lastRoute = {
+        mode: state.travelMode,
+        distance: r.distance,
+        duration: r.duration,
+        coords: r.geometry.coordinates,
+        steps: steps.slice(0, 40),
+        updatedAt: Date.now()
+      };
+      routeState = 'ready';
+      saveState();
+      fitCamera();
+      render();
+    } catch (e) {
+      routeState = 'offline';
+      state.lastRoute = null;
+      drawMap();
+      render();
+    }
+  }
+
+  async function openExternalDirections() {
+    if (!state.currentSpot) return;
+    const { latitude, longitude, label } = state.currentSpot;
+    if (HOST && hasPerm('location')) {
+      try {
+        await HOST.location.openDirections({
+          latitude,
+          longitude,
+          label: label || T.title,
+          mode: state.travelMode
+        });
+        return;
+      } catch (e) {}
+    }
+    const mode = state.travelMode === 'd' ? 'driving' : 'walking';
+    location.href = `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}&travelmode=${mode}`;
+  }
+
+  // ---- Sheets ----
+  function closeSheet() {
+    activeSheet = null;
+    document.getElementById('sheetRoot').innerHTML = '';
+  }
+
+  function showSheet(html, onReady) {
+    activeSheet = true;
+    const root = document.getElementById('sheetRoot');
+    root.innerHTML = `<div class="backdrop" id="sheetBackdrop"><div class="sheet" id="sheetPanel">${html}</div></div>`;
+    document.getElementById('sheetBackdrop').addEventListener('click', e => {
+      if (e.target.id === 'sheetBackdrop') closeSheet();
+    });
+    const panel = document.getElementById('sheetPanel');
+    panel.addEventListener('focusin', e => {
+      if (!e.target.matches('input,select,textarea')) return;
+      setTimeout(() => { fitViewport(); e.target.scrollIntoView({ block: 'center' }); }, 320);
+    });
+    if (onReady) onReady(panel);
+  }
+
+  async function openBluetoothSheet() {
+    let devices = [];
+    if (HOST && hasPerm('bluetooth')) {
+      if (!btStatus.granted) btStatus = await HOST.bluetooth.requestAccess();
+      if (btStatus.granted) {
+        try { devices = await HOST.bluetooth.pairedDevices(); } catch (e) {}
+      }
+    }
+    const selected = new Set(state.trackedDevices);
+    const listHtml = !btStatus.enabled && HOST && hasPerm('bluetooth')
+      ? `<div class="banner" style="margin-bottom:12px"><div>${esc(T.btDisabled)}</div></div>`
+      : devices.length === 0
+        ? `<p class="muted">${esc(T.btNonePaired)}</p>`
+        : `<div class="card" style="margin-bottom:12px"><div class="list">${devices.map(d => `
+            <label class="item" style="cursor:pointer">
+              <div class="item-icon">🚘</div>
+              <div class="item-main">
+                <div class="item-title">${esc(d.name)}</div>
+                <div class="item-sub mono">${esc(d.address)}</div>
+              </div>
+              <input class="check" type="checkbox" value="${esc(d.address)}" ${selected.has(d.address) ? 'checked' : ''}>
+            </label>`).join('')}</div></div>`;
+
+    showSheet(`
+      <h2>${esc(T.btSheetTitle)}</h2>
+      <p class="muted" style="margin-top:-6px">${esc(T.btSheetSub)}</p>
+      ${listHtml}
+      <p class="muted" style="font-size:12px">${esc(T.btAllDevices)}</p>
+      <div class="btn-grid">
+        <button class="btn" id="btCancel">${esc(T.cancel)}</button>
+        <button class="btn primary" id="btSave">${esc(T.btSave)}</button>
+      </div>
+    `, panel => {
+      panel.querySelector('#btCancel').onclick = closeSheet;
+      panel.querySelector('#btSave').onclick = async () => {
+        const chosen = Array.from(panel.querySelectorAll('input[type=checkbox]:checked')).map(el => el.value);
+        state.trackedDevices = chosen;
+        saveState();
+        if (HOST && hasPerm('bluetooth')) {
+          try { await HOST.bluetooth.setTrackedDevices(chosen); } catch (e) {}
+        }
+        closeSheet();
+        render();
+      };
+    });
+  }
+
+  function openNoteSheet() {
+    if (!state.currentSpot) return;
+    let photoData = state.currentSpot.photo || null;
+    showSheet(`
+      <h2>${esc(T.noteSheetTitle)}</h2>
+      <div class="field">
+        <label>${esc(T.labelField)}</label>
+        <input id="fLabel" value="${esc(state.currentSpot.label || '')}" placeholder="${esc(T.labelPlaceholder)}">
+      </div>
+      <div class="field">
+        <label>${esc(T.noteField)}</label>
+        <textarea id="fNote">${esc(state.currentSpot.note || '')}</textarea>
+      </div>
+      <div class="field">
+        <label>${esc(T.photoField)}</label>
+        <div class="row-wrap">
+          <label class="btn small" style="cursor:pointer">
+            📷 ${esc(T.takePhoto)}
+            <input type="file" id="fPhoto" accept="image/*" capture="environment" hidden>
+          </label>
+          <button class="btn small danger" id="fPhotoRemove" ${photoData ? '' : 'hidden'}>${esc(T.removePhoto)}</button>
+        </div>
+        <img id="fPhotoPreview" class="photo-preview" ${photoData ? `src="${photoData}"` : 'hidden'}>
+      </div>
+      <div class="btn-grid">
+        <button class="btn" id="nCancel">${esc(T.cancel)}</button>
+        <button class="btn primary" id="nSave">${esc(T.save)}</button>
+      </div>
+    `, panel => {
+      const preview = panel.querySelector('#fPhotoPreview');
+      const removeBtn = panel.querySelector('#fPhotoRemove');
+      panel.querySelector('#fPhoto').onchange = e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          const max = 720;
+          const scale = Math.min(1, max / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * scale);
+          c.height = Math.round(img.height * scale);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          photoData = c.toDataURL('image/jpeg', 0.72);
+          preview.src = photoData;
+          preview.hidden = false;
+          removeBtn.hidden = false;
+          URL.revokeObjectURL(url);
+        };
+        img.src = url;
+      };
+      removeBtn.onclick = () => {
+        photoData = null;
+        preview.hidden = true;
+        removeBtn.hidden = true;
+      };
+      panel.querySelector('#nCancel').onclick = closeSheet;
+      panel.querySelector('#nSave').onclick = () => {
+        state.currentSpot.label = panel.querySelector('#fLabel').value.trim();
+        state.currentSpot.note = panel.querySelector('#fNote').value.trim();
+        state.currentSpot.photo = photoData;
+        saveState();
+        closeSheet();
+        render();
+      };
+    });
+  }
+
+  function openBackupSheet() {
+    showSheet(`
+      <h2>${esc(T.backupTitle)}</h2>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <button class="btn primary full" id="bkExport">⬇️ ${esc(T.exportJson)}</button>
+        <label class="btn full" style="cursor:pointer">
+          ⬆️ ${esc(T.importJson)}
+          <input type="file" id="bkImport" accept="application/json,.json" hidden>
+        </label>
+        <button class="btn full" id="bkClose">${esc(T.close)}</button>
+      </div>
+    `, panel => {
+      panel.querySelector('#bkExport').onclick = async () => {
+        const text = JSON.stringify(state, null, 2);
+        const name = 'ma-voiture-backup.json';
+        if (HOST && hasPerm('import_export')) {
+          const ok = await HOST.saveFile(name, text, 'application/json');
+          if (ok) toast(T.exported);
+        } else {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+          a.download = name;
+          a.click();
+        }
+        closeSheet();
+      };
+      panel.querySelector('#bkImport').onchange = e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            state = migrate(JSON.parse(String(reader.result)));
+            saveState();
+            closeSheet();
+            fitCamera();
+            render();
+            toast(T.imported);
+          } catch (err) { toast(T.importError); }
+        };
+        reader.readAsText(file);
+      };
+      panel.querySelector('#bkClose').onclick = closeSheet;
+    });
+  }
+
+  // ---- Rendering ----
+  function render() {
+    document.getElementById('appTitle').textContent = T.title;
+    document.getElementById('mapEmptyTitle').textContent = T.emptyTitle;
+    document.getElementById('mapEmptySub').textContent = T.emptySub;
+
+    // Permission banner
+    const pb = document.getElementById('permBanner');
+    if (HOST && hasPerm('location') && !locStatus.granted) {
+      pb.innerHTML = `<div class="banner">
+        <div>
+          <div class="title">${esc(T.permTitle)}</div>
+          <div>${esc(T.permBodyLoc)}</div>
+          <div style="margin-top:8px"><button class="btn small primary" id="btnReqLoc">${esc(T.grantLocation)}</button></div>
+        </div>
+      </div>`;
+      pb.querySelector('#btnReqLoc').onclick = async () => {
+        locStatus = await HOST.location.requestAccess();
+        if (locStatus.granted) userPos = await fetchCurrentPosition(true);
+        render();
+        if (state.currentSpot && userPos) fetchRoadRoute();
+      };
+    } else if (HOST && hasPerm('bluetooth') && !btStatus.granted) {
+      pb.innerHTML = `<div class="banner info">
+        <div>
+          <div class="title">${esc(T.permTitle)}</div>
+          <div>${esc(T.permBodyBt)}</div>
+          <div style="margin-top:8px"><button class="btn small primary" id="btnReqBt">${esc(T.grantBt)}</button></div>
+        </div>
+      </div>`;
+      pb.querySelector('#btnReqBt').onclick = async () => {
+        btStatus = await HOST.bluetooth.requestAccess();
+        await drainBluetoothEvents();
+        render();
+      };
+    } else if (!state.trackedDevices.length && HOST && hasPerm('bluetooth')) {
+      pb.innerHTML = `<div class="banner info">
+        <div class="spacer">${esc(T.noCarSelected)}</div>
+        <button class="btn small" id="btnPickBtInline">${esc(T.chooseBt)}</button>
+      </div>`;
+      pb.querySelector('#btnPickBtInline').onclick = openBluetoothSheet;
+    } else {
+      pb.innerHTML = '';
+    }
+
+    // Map badges
+    const routeBadge = document.getElementById('routeBadge');
+    const sourceBadge = document.getElementById('sourceBadge');
+    if (!state.currentSpot) {
+      routeBadge.textContent = '';
+      routeBadge.style.display = 'none';
+      sourceBadge.hidden = true;
+    } else {
+      routeBadge.style.display = 'inline-flex';
+      if (routeState === 'loading') { routeBadge.className = 'pill'; routeBadge.textContent = T.routeLoading; }
+      else if (routeState === 'ready' && state.lastRoute) { routeBadge.className = 'pill ok'; routeBadge.textContent = T.routeReady; }
+      else { routeBadge.className = 'pill warn'; routeBadge.textContent = T.routeOffline; }
+      sourceBadge.hidden = false;
+      sourceBadge.textContent = state.currentSpot.source === 'bluetooth' ? T.sourceBt : T.sourceManual;
+    }
+
+    // Current Spot card
+    const spotCard = document.getElementById('spotCard');
+    if (!state.currentSpot) {
+      spotCard.innerHTML = `
+        <button class="btn primary full" id="btnSaveNow">📍 ${esc(T.saveNow)}</button>
+      `;
+      spotCard.querySelector('#btnSaveNow').onclick = saveManualSpot;
+    } else {
+      const s = state.currentSpot;
+      const straight = userPos ? haversineMeters(userPos.latitude, userPos.longitude, s.latitude, s.longitude) : NaN;
+      const dist = state.lastRoute ? state.lastRoute.distance : straight;
+      const dur = state.lastRoute ? state.lastRoute.duration : (Number.isFinite(straight) ? straight / (state.travelMode === 'd' ? 8.3 : 1.35) : NaN);
+      const bearing = userPos ? Math.round(bearingDeg(userPos.latitude, userPos.longitude, s.latitude, s.longitude)) : null;
+
+      spotCard.innerHTML = `
+        <div class="row" style="margin-bottom:10px">
+          <div style="min-width:0;flex:1">
+            <div style="font-size:17px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.label || s.deviceName || T.title)}</div>
+            <div class="muted">${esc(fmtAgo(s.timestamp))} · ${esc(fmtDate(s.timestamp))}</div>
+            <div class="muted mono">${esc(fmtCoords(s.latitude, s.longitude))}${bearing != null ? ` · ${bearing}°` : ''}</div>
+          </div>
+          <div class="seg">
+            <button id="modeWalk" class="${state.travelMode === 'w' ? 'active' : ''}">🚶</button>
+            <button id="modeDrive" class="${state.travelMode === 'd' ? 'active' : ''}">🚗</button>
+          </div>
+        </div>
+        ${s.note ? `<div class="muted" style="margin-bottom:10px;color:var(--text)">${esc(s.note)}</div>` : ''}
+        ${s.photo ? `<img class="photo-preview" src="${s.photo}" style="margin-bottom:10px">` : ''}
+        <div class="stats" style="margin-bottom:12px">
+          <div class="stat"><div class="stat-val">${esc(fmtDist(dist))}</div><div class="stat-lbl">${esc(state.lastRoute ? T.distance : T.straightLine)}</div></div>
+          <div class="stat"><div class="stat-val">${esc(fmtDur(dur))}</div><div class="stat-lbl">${esc(T.eta)}</div></div>
+          <div class="stat"><div class="stat-val">${s.accuracy ? '±' + Math.round(s.accuracy) + 'm' : '—'}</div><div class="stat-lbl">${esc(T.accuracy)}</div></div>
+        </div>
+        <div class="btn-grid" style="margin-bottom:8px">
+          <button class="btn primary" id="btnDirections">🧭 ${esc(T.directions)}</button>
+          <button class="btn" id="btnRefreshRoute">🛣️ ${esc(T.refreshRoute)}</button>
+        </div>
+        <div class="btn-grid">
+          <button class="btn small" id="btnSaveNow">📍 ${esc(T.saveNow)}</button>
+          <button class="btn small" id="btnEditNote">✏️ ${esc(T.editNote)}</button>
+        </div>
+      `;
+      spotCard.querySelector('#modeWalk').onclick = () => { state.travelMode = 'w'; saveState(); fetchRoadRoute(); };
+      spotCard.querySelector('#modeDrive').onclick = () => { state.travelMode = 'd'; saveState(); fetchRoadRoute(); };
+      spotCard.querySelector('#btnDirections').onclick = openExternalDirections;
+      spotCard.querySelector('#btnRefreshRoute').onclick = async () => {
+        userPos = await fetchCurrentPosition(true);
+        await fetchRoadRoute();
+      };
+      spotCard.querySelector('#btnSaveNow').onclick = saveManualSpot;
+      spotCard.querySelector('#btnEditNote').onclick = openNoteSheet;
+    }
+
+    // Turn-by-turn steps card
+    const routeCard = document.getElementById('routeCard');
+    if (state.lastRoute && state.lastRoute.steps && state.lastRoute.steps.length) {
+      routeCard.hidden = false;
+      routeCard.innerHTML = `
+        <div class="row">
+          <div style="font-weight:700;flex:1">${esc(T.stepsTitle)} (${state.lastRoute.steps.length})</div>
+          <button class="btn small" id="btnToggleSteps">${esc(state.stepsOpen ? T.hideSteps : T.showSteps)}</button>
+        </div>
+        ${state.stepsOpen ? `<div style="margin-top:10px">${state.lastRoute.steps.map((st, i) => `
+          <div class="step"><div class="step-num">${i + 1}</div><div>${esc(st)}</div></div>`).join('')}</div>` : ''}
+      `;
+      routeCard.querySelector('#btnToggleSteps').onclick = () => { state.stepsOpen = !state.stepsOpen; saveState(); render(); };
+    } else {
+      routeCard.hidden = true;
+    }
+
+    // History card
+    const hCard = document.getElementById('historyCard');
+    if (state.history.length) {
+      hCard.hidden = false;
+      document.getElementById('historyTitle').textContent = `${T.historyTitle} (${state.history.length})`;
+      document.getElementById('btnClearHistory').textContent = T.clearHistory;
+      document.getElementById('btnClearHistory').onclick = () => {
+        if (confirm(T.confirmClear)) { state.history = []; saveState(); render(); }
+      };
+      document.getElementById('historyList').innerHTML = state.history.map((item, idx) => `
+        <div class="item" data-idx="${idx}">
+          <div class="item-icon">${item.source === 'bluetooth' ? '📶' : '📍'}</div>
+          <div class="item-main">
+            <div class="item-title">${esc(item.label || item.deviceName || T.title)}</div>
+            <div class="item-sub">${esc(fmtDate(item.timestamp))} · ${esc(fmtCoords(item.latitude, item.longitude))}</div>
+          </div>
+          <span class="muted">›</span>
+        </div>
+      `).join('');
+      document.querySelectorAll('#historyList .item').forEach(el => {
+        el.onclick = () => {
+          const idx = Number(el.dataset.idx);
+          const picked = state.history.splice(idx, 1)[0];
+          if (picked) addSpot(picked, true);
+        };
+      });
+    } else {
+      hCard.hidden = true;
+    }
+
+    drawMap();
+  }
+
+  // ---- Wire toolbar & map buttons ----
+  document.getElementById('btnBtSettings').onclick = openBluetoothSheet;
+  document.getElementById('btnBackup').onclick = openBackupSheet;
+  document.getElementById('btnZoomIn').onclick = () => { cam.zoom = Math.min(19, cam.zoom + 1); drawMap(); };
+  document.getElementById('btnZoomOut').onclick = () => { cam.zoom = Math.max(4, cam.zoom - 1); drawMap(); };
+  document.getElementById('btnFit').onclick = fitCamera;
+  document.getElementById('btnCenterCar').onclick = () => {
+    if (!state.currentSpot) return;
+    cam.lat = state.currentSpot.latitude;
+    cam.lon = state.currentSpot.longitude;
+    cam.zoom = Math.max(cam.zoom, 17);
+    drawMap();
+  };
+  document.getElementById('btnCenterMe').onclick = async () => {
+    if (!userPos) userPos = await fetchCurrentPosition(true);
+    if (!userPos) { toast(T.noLocError); return; }
+    cam.lat = userPos.latitude;
+    cam.lon = userPos.longitude;
+    cam.zoom = Math.max(cam.zoom, 17);
+    drawMap();
+    if (state.currentSpot) fetchRoadRoute();
+  };
+
+  // ---- Keyboard-safe viewport ----
+  function fitViewport() {
+    const vv = window.visualViewport;
+    const root = document.documentElement.style;
+    const visible = vv ? vv.height : innerHeight;
+    const keyboard = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
+    root.setProperty('--vh', visible + 'px');
+    root.setProperty('--kb', keyboard + 'px');
+  }
+  if (window.visualViewport) {
+    visualViewport.addEventListener('resize', fitViewport);
+    visualViewport.addEventListener('scroll', fitViewport);
+  }
+  addEventListener('resize', () => { fitViewport(); drawMap(); });
+  fitViewport();
+
+  if (HOST) {
+    if (HOST.onThemeChange) HOST.onThemeChange(() => drawMap());
+    if (HOST.onBack) HOST.onBack(() => {
+      if (activeSheet) { closeSheet(); return true; }
+      return false;
+    });
+    if (hasPerm('bluetooth') && HOST.bluetooth && HOST.bluetooth.onEvent) {
+      HOST.bluetooth.onEvent(() => { drainBluetoothEvents(); });
+    }
+  }
+
+  // ---- Boot ----
+  (async function init() {
+    loadState();
+    await refreshStatuses();
+    if (HOST && hasPerm('bluetooth') && state.trackedDevices.length) {
+      try { await HOST.bluetooth.setTrackedDevices(state.trackedDevices); } catch (e) {}
+    }
+    await drainBluetoothEvents();
+    if (locStatus.granted) {
+      try {
+        userPos = HOST && hasPerm('location') ? await HOST.location.getLastKnown() : null;
+      } catch (e) {}
+      if (!userPos) userPos = await fetchCurrentPosition(false);
+    }
+    if (state.currentSpot) {
+      fitCamera();
+      if (userPos) fetchRoadRoute();
+    }
+    render();
+  })();
+})();
+</script>
+</body>
+</html>

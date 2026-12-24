@@ -87,6 +87,8 @@ import com.example.BuildConfig
 import com.example.R
 import android.Manifest
 import android.os.Build
+import com.example.data.bluetooth.ExtensionBluetoothInbox
+import com.example.data.location.ExtensionLocationService
 import com.example.data.sms.BankSmsInbox
 import com.example.data.extensions.ExtensionDatabaseAccess
 import com.example.data.extensions.ExtensionFiles
@@ -125,6 +127,8 @@ private class RunnerHost {
     var notificationAskedAt = 0L
     var awaitingNotificationSettings = false
     var pendingSmsRequest: String? = null
+    var pendingLocationRequest: String? = null
+    var pendingBluetoothRequest: String? = null
     val console = mutableStateListOf<ConsoleLine>()
 
     /** Answers the page's file input exactly once; later answers are ignored. */
@@ -285,6 +289,31 @@ fun ExtensionRunnerScreen(
     LaunchedEffect(smsInbox) {
         BankSmsInbox.arrivals.collect {
             host.webView?.evaluateJavascript("window.dispatchEvent(new Event('orthotips:sms'))", null)
+        }
+    }
+
+    // Location (`location` permission): foreground coarse + fine prompt.
+    val locationService = remember {
+        (context.applicationContext as com.example.OrthoApplication).appModule.extensionLocationService
+    }
+    val locationPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val id = host.pendingLocationRequest ?: return@rememberLauncherForActivityResult
+        host.pendingLocationRequest = null
+        host.settle(id, true, locationService.status().toString())
+    }
+
+    // Bluetooth (`bluetooth` permission): Android 12+ connect permission, and live ACL events.
+    val bluetoothInbox = remember {
+        (context.applicationContext as com.example.OrthoApplication).appModule.extensionBluetoothInbox
+    }
+    val bluetoothPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val id = host.pendingBluetoothRequest ?: return@rememberLauncherForActivityResult
+        host.pendingBluetoothRequest = null
+        host.settle(id, true, bluetoothInbox.status().toString())
+    }
+    LaunchedEffect(bluetoothInbox) {
+        ExtensionBluetoothInbox.arrivals.collect {
+            host.webView?.evaluateJavascript("window.dispatchEvent(new Event('orthotips:bluetooth'))", null)
         }
     }
 
@@ -538,6 +567,67 @@ fun ExtensionRunnerScreen(
                                                 host.pendingSmsRequest = null
                                                 host.settle(requestId, true, smsInbox.status().toString())
                                             }
+                                    },
+                                    location = if (state.extension.has(ExtensionPermission.LOCATION)) {
+                                        object : ExtensionLocationAccess {
+                                            override fun status() = locationService.status()
+                                            override fun getCurrent(args: JSONObject) = locationService.getCurrent(
+                                                highAccuracy = args.optBoolean("highAccuracy", true),
+                                                timeoutMs = args.optLong("timeoutMs", ExtensionLocationService.DEFAULT_TIMEOUT_MS)
+                                            )
+                                            override fun getLastKnown() = locationService.getLastKnown()
+                                            override fun openDirections(args: JSONObject) = locationService.openDirections(args)
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onRequestLocationAccess = { requestId ->
+                                        host.pendingLocationRequest = requestId
+                                        val wanted = arrayOf(
+                                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                                            Manifest.permission.ACCESS_FINE_LOCATION
+                                        )
+                                        runCatching { locationPermissions.launch(wanted) }
+                                            .onFailure {
+                                                host.pendingLocationRequest = null
+                                                host.settle(requestId, true, locationService.status().toString())
+                                            }
+                                    },
+                                    bluetooth = if (state.extension.has(ExtensionPermission.BLUETOOTH)) {
+                                        val id = state.extension.id
+                                        object : ExtensionBluetoothAccess {
+                                            override fun status() = bluetoothInbox.status()
+                                            override fun pairedDevices() = bluetoothInbox.pairedDevices()
+                                            override fun pending() = bluetoothInbox.pending(id)
+                                            override fun history(limit: Int) = bluetoothInbox.history(id, limit)
+                                            override fun ack(upTo: Long) = bluetoothInbox.ack(id, upTo)
+                                            override fun setTrackedDevices(addresses: List<String>) =
+                                                bluetoothInbox.setTrackedDevices(id, addresses)
+                                            override fun getTrackedDevices() = bluetoothInbox.getTrackedDevices(id)
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onRequestBluetoothAccess = { requestId ->
+                                        host.pendingBluetoothRequest = requestId
+                                        val wanted = buildList {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                add(Manifest.permission.BLUETOOTH_CONNECT)
+                                            }
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                add(Manifest.permission.POST_NOTIFICATIONS)
+                                            }
+                                        }
+                                        if (wanted.isEmpty()) {
+                                            host.pendingBluetoothRequest = null
+                                            host.settle(requestId, true, bluetoothInbox.status().toString())
+                                        } else {
+                                            runCatching { bluetoothPermissions.launch(wanted.toTypedArray()) }
+                                                .onFailure {
+                                                    host.pendingBluetoothRequest = null
+                                                    host.settle(requestId, true, bluetoothInbox.status().toString())
+                                                }
+                                        }
                                     }
                                 ),
                                 onChooseFile = { request ->

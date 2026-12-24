@@ -60,7 +60,15 @@ internal class ExtensionBridge(
     /** Gemini through the app's key; null when the extension does not hold `gemini`. */
     private val gemini: ExtensionGeminiAccess? = null,
     /** Opens Réglages → Gemini (OrthoTips.gemini.openSettings). */
-    private val onOpenGeminiSettings: () -> Unit = {}
+    private val onOpenGeminiSettings: () -> Unit = {},
+    /** Foreground location access; null when the extension does not hold `location`. */
+    private val location: ExtensionLocationAccess? = null,
+    /** Shows Android's foreground location permission dialog; the answer settles [requestId]. */
+    private val onRequestLocationAccess: (requestId: String) -> Unit = {},
+    /** Paired Bluetooth devices and ACL events; null when the extension does not hold `bluetooth`. */
+    private val bluetooth: ExtensionBluetoothAccess? = null,
+    /** Shows Android's Bluetooth connect permission dialog; the answer settles [requestId]. */
+    private val onRequestBluetoothAccess: (requestId: String) -> Unit = {}
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
@@ -146,6 +154,28 @@ internal class ExtensionBridge(
             main.post { onRequestSmsAccess(id) }
             return
         }
+        if (name == "location.requestAccess") {
+            main.post { onRequestLocationAccess(id) }
+            return
+        }
+        if (name == "bluetooth.requestAccess") {
+            main.post { onRequestBluetoothAccess(id) }
+            return
+        }
+        if (name == "location.getCurrent") {
+            // A GPS fix can wait several seconds: keep the main bridge worker free.
+            val access = location ?: run { settle(id, false, "Location is unavailable"); return }
+            val args = runCatching { if (argsJson.isNullOrBlank()) JSONObject() else JSONObject(argsJson) }
+                .getOrElse { settle(id, false, "Invalid arguments"); return }
+            slow.execute {
+                val result = runCatching { access.getCurrent(args)?.toString() ?: "null" }
+                result.fold(
+                    onSuccess = { settle(id, true, it) },
+                    onFailure = { settle(id, false, it.message ?: it.javaClass.simpleName) }
+                )
+            }
+            return
+        }
         if (name.startsWith("gemini.")) {
             val access = gemini ?: run { settle(id, false, "Gemini is unavailable"); return }
             if (name == "gemini.openSettings") {
@@ -222,6 +252,23 @@ internal class ExtensionBridge(
         "patients.create" -> requirePatients().create(args.optJSONObject("fields") ?: JSONObject()).toString()
         "patients.update" -> requirePatients().update(args.getString("id"), args.optJSONObject("fields") ?: JSONObject()).toString()
         "patients.addMedia" -> requirePatients().addMedia(args.getString("patientId"), args).toString()
+        "location.status" -> requireLocation().status().toString()
+        "location.getLastKnown" -> (requireLocation().getLastKnown() ?: JSONObject.NULL).toString()
+        "location.openDirections" -> requireLocation().openDirections(args).toString()
+        "bluetooth.status" -> requireBluetooth().status().toString()
+        "bluetooth.pairedDevices" -> requireBluetooth().pairedDevices().toString()
+        "bluetooth.pending" -> requireBluetooth().pending().toString()
+        "bluetooth.history" -> requireBluetooth().history(args.optInt("limit", 50)).toString()
+        "bluetooth.ack" -> {
+            requireBluetooth().ack(args.getLong("upTo"))
+            "true"
+        }
+        "bluetooth.setTrackedDevices" -> {
+            val array = args.optJSONArray("addresses") ?: JSONArray()
+            val list = List(array.length()) { array.optString(it) }
+            requireBluetooth().setTrackedDevices(list).toString()
+        }
+        "bluetooth.getTrackedDevices" -> requireBluetooth().getTrackedDevices().toString()
         else -> throw IllegalArgumentException("Unknown method '$method'")
     }
 
@@ -241,6 +288,12 @@ internal class ExtensionBridge(
     private fun requireFiles(): ExtensionFiles = files ?: throw IllegalStateException("Storage is unavailable")
 
     private fun requireSms(): ExtensionSmsAccess = sms ?: throw IllegalStateException("SMS is unavailable")
+
+    private fun requireLocation(): ExtensionLocationAccess =
+        location ?: throw IllegalStateException("Location is unavailable")
+
+    private fun requireBluetooth(): ExtensionBluetoothAccess =
+        bluetooth ?: throw IllegalStateException("Bluetooth is unavailable")
 
     private fun allowed(permission: ExtensionPermission): Boolean {
         if (permission in granted && permission.implemented) return true
@@ -265,7 +318,7 @@ internal class ExtensionBridge(
 
     companion object {
         /** Bridge API version exposed as `OrthoTips.bridgeVersion`. */
-        const val BRIDGE_VERSION = 6
+        const val BRIDGE_VERSION = 7
 
         /** Method → permission it needs. Anything absent is refused. */
         private val REQUIRED = mapOf(
@@ -300,7 +353,20 @@ internal class ExtensionBridge(
             "sms.requestAccess" to ExtensionPermission.SMS,
             "sms.pending" to ExtensionPermission.SMS,
             "sms.ack" to ExtensionPermission.SMS,
-            "sms.history" to ExtensionPermission.SMS
+            "sms.history" to ExtensionPermission.SMS,
+            "location.status" to ExtensionPermission.LOCATION,
+            "location.requestAccess" to ExtensionPermission.LOCATION,
+            "location.getCurrent" to ExtensionPermission.LOCATION,
+            "location.getLastKnown" to ExtensionPermission.LOCATION,
+            "location.openDirections" to ExtensionPermission.LOCATION,
+            "bluetooth.status" to ExtensionPermission.BLUETOOTH,
+            "bluetooth.requestAccess" to ExtensionPermission.BLUETOOTH,
+            "bluetooth.pairedDevices" to ExtensionPermission.BLUETOOTH,
+            "bluetooth.pending" to ExtensionPermission.BLUETOOTH,
+            "bluetooth.ack" to ExtensionPermission.BLUETOOTH,
+            "bluetooth.history" to ExtensionPermission.BLUETOOTH,
+            "bluetooth.setTrackedDevices" to ExtensionPermission.BLUETOOTH,
+            "bluetooth.getTrackedDevices" to ExtensionPermission.BLUETOOTH
         )
     }
 }
@@ -351,6 +417,25 @@ internal interface ExtensionPatientAccess {
     fun create(fields: JSONObject): JSONObject
     fun update(id: String, fields: JSONObject): JSONObject
     fun addMedia(patientId: String, args: JSONObject): JSONObject
+}
+
+/** What the bridge needs for `OrthoTips.location` (permission `location`). */
+internal interface ExtensionLocationAccess {
+    fun status(): JSONObject
+    fun getCurrent(args: JSONObject): JSONObject?
+    fun getLastKnown(): JSONObject?
+    fun openDirections(args: JSONObject): Boolean
+}
+
+/** What the bridge needs for `OrthoTips.bluetooth` (permission `bluetooth`), bound to one extension. */
+internal interface ExtensionBluetoothAccess {
+    fun status(): JSONObject
+    fun pairedDevices(): JSONArray
+    fun pending(): JSONArray
+    fun history(limit: Int): JSONArray
+    fun ack(upTo: Long)
+    fun setTrackedDevices(addresses: List<String>): JSONArray
+    fun getTrackedDevices(): JSONArray
 }
 
 /** "Save as…" with a file name and type chosen at launch time. */

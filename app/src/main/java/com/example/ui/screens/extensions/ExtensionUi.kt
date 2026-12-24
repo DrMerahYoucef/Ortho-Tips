@@ -59,6 +59,8 @@ internal fun ExtensionPermission.labelRes(): Int = when (this) {
     ExtensionPermission.SMS -> R.string.ext_perm_sms
     ExtensionPermission.NOTIFICATIONS -> R.string.ext_perm_notifications
     ExtensionPermission.BACKGROUND -> R.string.ext_perm_background
+    ExtensionPermission.LOCATION -> R.string.ext_perm_location
+    ExtensionPermission.BLUETOOTH -> R.string.ext_perm_bluetooth
 }
 
 @StringRes

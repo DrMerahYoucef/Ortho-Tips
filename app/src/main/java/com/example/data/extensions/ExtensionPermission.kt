@@ -33,7 +33,11 @@ enum class ExtensionPermission(val key: String, val implemented: Boolean) {
     /** Reminders the app shows as notifications, even when it is closed. */
     NOTIFICATIONS("notifications", implemented = true),
     /** Audio played by the app's media service: screen off, controls in the notification panel. */
-    BACKGROUND("background", implemented = true);
+    BACKGROUND("background", implemented = true),
+    /** Foreground location access and native map directions launcher. */
+    LOCATION("location", implemented = true),
+    /** Paired Bluetooth devices and connect/disconnect events (e.g., parked car location). */
+    BLUETOOTH("bluetooth", implemented = true);
 
     companion object {
         private val SEPARATORS = Regex("[\\s,;]+")

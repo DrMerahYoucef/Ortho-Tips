@@ -90,6 +90,8 @@
     <string name="ext_perm_sms">Lecture des SMS bancaires : débits, crédits et soldes (jamais les codes)</string>
     <string name="ext_perm_notifications">Notifications — rappels affichés même application fermée</string>
     <string name="ext_perm_background">Lecture audio en arrière-plan — écran éteint, commandes dans le panneau de notifications</string>
+    <string name="ext_perm_location">Localisation — lit votre position GPS et ouvre l’itinéraire sur la carte</string>
+    <string name="ext_perm_bluetooth">Bluetooth — liste les appareils appairés et détecte la déconnexion de la voiture</string>
 
     <string name="ext_error_unreadable">Impossible de lire ce fichier.</string>
     <string name="ext_error_not_a_package">Ce fichier n’est pas une extension .OTips.</string>
@@ -121,4 +123,10 @@
     <string name="sms_notif_credit">Revenu CCP : +%1$s DA</string>
     <string name="sms_notif_balance">Nouveau solde : %1$s DA</string>
     <string name="sms_notif_open">Touchez pour ouvrir</string>
+    <!-- Bluetooth disconnect notifications -->
+    <string name="bt_notif_channel">Événements Bluetooth</string>
+    <string name="bt_notif_disconnected">Déconnecté de %1$s</string>
+    <string name="bt_notif_saved_location">Position enregistrée — touchez pour voir l’itinéraire</string>
+    <string name="bt_notif_open_extension">Touchez pour ouvrir l’extension</string>
+    <string name="bt_unknown_device">Appareil Bluetooth</string>
 </resources>

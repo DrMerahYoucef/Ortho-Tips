@@ -119,6 +119,8 @@ permissions.
 | `sms` | `OrthoTips.sms.*`: bank movements read from SMS (debits, credits, reported balance), live and from the inbox history (section 5). | Android asks the user for SMS access the first time (`requestAccess()`). Only movement messages ever reach the extension; transfer codes and all other SMS are filtered out by the app. |
 | `notifications` | `OrthoTips.notifications.*`: reminders the app shows as Android notifications, even when Ortho Tips is closed (section 5). | Android asks the user the first time (Android 13+). Reminders survive reboots and are removed with the extension. |
 | `background` | `OrthoTips.media.*`: audio played by the app's media service — keeps playing with the screen off, controls in the notification panel and on the lock screen (section 5). | Import review: « Lecture audio en arrière-plan ». Streams must be `http(s)` URLs. |
+| `location` | `OrthoTips.location.*`: foreground GPS position (`getCurrent`, `getLastKnown`), status, and native map directions launcher (section 5). | Requests foreground `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` on first `requestAccess()`. Background location is not auto-requested. |
+| `bluetooth` | `OrthoTips.bluetooth.*`: paired devices list, tracked MAC filter, and ACL connect/disconnect event queue with optional disconnect coordinates (section 5). | Requests `BLUETOOTH_CONNECT` on Android 12+ (and notifications on Android 13+) on first `requestAccess()`. Events are only recorded while an extension holds `bluetooth`. |
 
 Adding a capability later should mean adding one row here and one value to the
 permission enum (section 14) — nothing else about this system should need to change.
@@ -196,7 +198,7 @@ const HOST = window.OrthoTips || null;   // always feature-detect
 
 | Property | Type | Notes |
 |---|---|---|
-| `bridgeVersion` | number | `6` for this guide (`2` added the permission system, `3` notifications, `4` patients, `5` background audio and exact reminders, `6` Gemini with the app's key). |
+| `bridgeVersion` | number | `7` for this guide (`2` added the permission system, `3` notifications, `4` patients, `5` background audio and exact reminders, `6` Gemini with the app's key, `7` location and Bluetooth). |
 | `extensionId` | string | The `ortho-ext-id` of this file. |
 | `extensionVersion` | string | The installed version. |
 | `appVersion` | string | Ortho Tips version name. |
@@ -281,6 +283,74 @@ OrthoTips.sms.onMessage(() => { /* a movement arrived while open: read pending()
   settings*, then grant again.
 - Google Play restricts SMS permissions; this is fine for builds installed
   directly, but would need Play's approval to publish.
+
+### Location — requires `location`
+
+Read the phone's foreground GPS/network location and launch turn-by-turn
+directions in the user's preferred maps app. The app uses Android's framework
+`LocationManager` and follows foreground-first permission prompts
+(`ACCESS_COARSE_LOCATION` + `ACCESS_FINE_LOCATION`).
+
+```js
+const st = await OrthoTips.location.status();
+// → { available, granted, coarseGranted, fineGranted, backgroundGranted, providerEnabled }
+if (!st.granted) await OrthoTips.location.requestAccess();
+
+const fix = await OrthoTips.location.getCurrent({ highAccuracy: true, timeoutMs: 10000 });
+// → { latitude, longitude, accuracy, altitude, speed, bearing, provider, timestamp } | null
+const cached = await OrthoTips.location.getLastKnown(); // same shape or null
+
+await OrthoTips.location.openDirections({
+  latitude: fix.latitude,
+  longitude: fix.longitude,
+  label: 'My car',
+  mode: 'w' // 'w' walking | 'd' driving | 'b' bicycling | 't' transit
+});
+```
+
+- `getCurrent()` falls back to `NETWORK_PROVIDER` and then the best cached
+  location if GPS times out (for example inside underground parking).
+- `backgroundGranted` reports whether Android currently allows background
+  location reads; Ortho Tips never forces or auto-prompts
+  `ACCESS_BACKGROUND_LOCATION`.
+
+### Bluetooth — requires `bluetooth`
+
+List paired Bluetooth devices and receive connect/disconnect events
+(`ACTION_ACL_CONNECTED` / `ACTION_ACL_DISCONNECTED`) — for example to remember
+where the user parked the last time the phone disconnected from the car.
+Nothing is recorded while no installed extension holds `bluetooth`.
+
+```js
+const st = await OrthoTips.bluetooth.status();
+// → { available, enabled, granted, notifications }
+if (!st.granted) await OrthoTips.bluetooth.requestAccess();
+
+const paired = await OrthoTips.bluetooth.pairedDevices();
+// → [{ name, address, type, majorClass, bondState }]
+
+// Optional MAC filter so only the car stereo triggers notifications/pending items:
+await OrthoTips.bluetooth.setTrackedDevices(['AA:BB:CC:DD:EE:FF']);
+const tracked = await OrthoTips.bluetooth.getTrackedDevices();
+
+const events = await OrthoTips.bluetooth.pending();
+// each: { seq, id, event: 'disconnected'|'connected', name, address, timestamp,
+//         location: { latitude, longitude, accuracy, provider, timestamp } | null }
+// ...handle and save, THEN acknowledge:
+if (events.length) await OrthoTips.bluetooth.ack(Math.max(...events.map(e => e.seq || 0)));
+
+const recent = await OrthoTips.bluetooth.history(20);
+OrthoTips.bluetooth.onEvent(() => { /* live connect/disconnect while open: read pending() */ });
+```
+
+- If an extension holds **both** `bluetooth` and `location`, and Android
+  location permission is granted, disconnecting from a tracked device attempts
+  to attach the current GPS/last-known position and shows a notification whose
+  tap opens the extension.
+- On Android 10+, background location reads from a broadcast receiver may return
+  `null` unless Android allows it; extensions should fall back to
+  `OrthoTips.location.getLastKnown()` / `getCurrent()` when opened if an event
+  arrives with `location: null`.
 
 ### Patients — requires `patients`
 
@@ -674,7 +744,7 @@ in-page UI or `toast` for non-blocking messages.
 | Building the file so it *needs* a CDN script, web font, or remote image just to load | Rule 4 (section 2) is unconditional — inline everything, even with `internet` granted. Reach for the network only for optional, in-use features once the page has already loaded. |
 | `window.open`, `target="_blank"` for internal pages, multi-page links | One page only. External `https://` links open in the phone's browser, which is fine for references. |
 | `<form>` submitting to a URL | Use `addEventListener('submit', e => e.preventDefault())` and handle it in JS. |
-| Service workers, the web `Notification` API, geolocation, live camera access (`getUserMedia`), microphone, clipboard read | Not available in the extension sandbox. For notifications use `OrthoTips.notifications` (permission `notifications`, section 5). Taking a **photo** does work, through a file input: `<input type="file" accept="image/*" capture="environment">` opens the camera (section 5, needs `import_export`). |
+| Service workers, the web `Notification` API, browser `navigator.geolocation`, live camera access (`getUserMedia`), microphone, clipboard read | Not available in the extension sandbox. For notifications use `OrthoTips.notifications` (permission `notifications`), for GPS/directions use `OrthoTips.location` (permission `location`), and for Bluetooth events use `OrthoTips.bluetooth` (permission `bluetooth`) — all in section 5. Taking a **photo** does work, through a file input: `<input type="file" accept="image/*" capture="environment">` opens the camera (section 5, needs `import_export`). |
 | IndexedDB, cookies, Cache Storage | Not managed by the app. Use `OrthoTips.storage`, or `OrthoTips.files` with `storage`. |
 | `<input type="file" multiple>` | One file at a time. |
 | Assuming a desktop width | Design for 360 px first. |
@@ -977,7 +1047,9 @@ render();
 | `data/extensions/ExtensionRepository.kt` | Inspect, install (atomic, verified), update, delete, export, HTML → `.OTips`, legacy migration. Layout: `filesDir/extensions/<id>/{install.json,content/,files/}`. |
 | `data/extensions/*ExtensionHandler*`, `OperativeGuideExtension.kt`, `ClassificationsExtension.kt` | Kind-specific validation and activation. |
 | `OperativeGuideMigration` (in `OperativeGuideExtension.kt`) | For updates only: guide data already on the phone gets its extension installed silently. Nothing is ever installed automatically on a new installation; bundled extensions are installed by the user from the import screen. |
-| `ui/screens/extensions/ExtensionBridge.kt` + `assets/extension_host/ortho-bridge.js` | `window.OrthoTips` (bridge v6); permissions enforced on every call. |
+| `ui/screens/extensions/ExtensionBridge.kt` + `assets/extension_host/ortho-bridge.js` | `window.OrthoTips` (bridge v7); permissions enforced on every call. |
+| `data/location/ExtensionLocationService.kt` | `OrthoTips.location`: foreground GPS/network location (`LocationManager`) and native map directions launcher. |
+| `data/bluetooth/ExtensionBluetoothInbox.kt` + `BluetoothEventReceiver.kt` | `OrthoTips.bluetooth`: paired devices, tracked MAC filters, ACL connect/disconnect queue, disconnect location capture, and notifications. |
 | `data/ai/GeminiService.kt` (`generateRaw`) + `ExtensionBridge.kt` (`gemini.*`) | `OrthoTips.gemini`: extensions use the app's Gemini key through the app; the key never reaches the page. |
 | `data/extensions/media/ExtensionMediaService.kt` + `ui/screens/extensions/ExtensionMedia.kt` | `OrthoTips.media`: the Media3 service (screen off, notification, lock screen, headsets) and the per-extension controller that pushes its state to the page. |
 | `data/extensions/ExtensionPatients.kt` + `ExtensionPatientRules.kt` | `OrthoTips.patients`: field whitelist and validation, records and media written through `PatientRepository` (never deleted). |
